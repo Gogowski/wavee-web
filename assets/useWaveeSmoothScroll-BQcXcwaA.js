@@ -1,0 +1,1 @@
+import{b as r}from"./router-D59JAwOs.js";function u({enabled:e=!0}={}){r.useEffect(()=>{if(!e)return;const o=document.documentElement,t=o.style.scrollBehavior;return o.style.scrollBehavior="auto",()=>{o.style.scrollBehavior=t}},[e])}export{u};

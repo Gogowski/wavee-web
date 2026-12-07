@@ -2656,20 +2656,153 @@
     nextButton.disabled = scrollLeft >= maxScrollLeft - 5
   }
 
-  function scrollHomeRail(row, direction = 1) {
-    // Match smoothScrollElement used by ScrollControls in the React pages.
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    row.scrollBy({
-      left: HOME_RAIL_SCROLL_AMOUNT * direction,
-      behavior: reduceMotion ? 'instant' : 'smooth',
+  const homeRailAnimations = new WeakMap()
+
+  function cancelHomeRailAnimation(row) {
+    const existing = homeRailAnimations.get(row)
+    if (!existing) return
+    if (existing.rafId) {
+      cancelAnimationFrame(existing.rafId)
+    }
+    row.style.scrollSnapType = existing.prevSnapType ?? ''
+    row.style.scrollBehavior = existing.prevScrollBehavior ?? ''
+    homeRailAnimations.delete(row)
+  }
+
+  function getHomeRailSnapPoints(row) {
+    if (!row) return [0]
+    const maxScrollLeft = Math.max(0, row.scrollWidth - row.clientWidth)
+    const computed = getComputedStyle(row)
+    const paddingLeft = parseFloat(computed.paddingLeft) || 0
+    const cards = [...row.querySelectorAll('[data-carousel-card]')]
+    const items = cards.length ? cards : [...row.children]
+    const points = new Set([0])
+    items.forEach((item) => {
+      if (!item || item.offsetWidth === 0) return
+      const left = Math.max(0, Math.min(maxScrollLeft, Math.round(item.offsetLeft - paddingLeft)))
+      points.add(left)
     })
+    if (maxScrollLeft > 0) {
+      points.add(Math.round(maxScrollLeft))
+    }
+    return [...points].sort((a, b) => a - b)
+  }
+
+  function findNearestHomeSnap(points, value) {
+    let best = points[0] ?? 0
+    let bestDist = Math.abs(best - value)
+    for (let i = 1; i < points.length; i += 1) {
+      const dist = Math.abs(points[i] - value)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = points[i]
+      }
+    }
+    return best
+  }
+
+  function animateHomeRailTo(row, targetLeft, initialVelocity = 0) {
+    if (!row) return
+    cancelHomeRailAnimation(row)
+
+    const maxScrollLeft = Math.max(0, row.scrollWidth - row.clientWidth)
+    const target = Math.max(0, Math.min(maxScrollLeft, Math.round(targetLeft)))
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (reduceMotion || Math.abs(target - row.scrollLeft) < 0.5) {
+      row.scrollLeft = target
+      return
+    }
+
+    const state = {
+      rafId: 0,
+      target,
+      prevSnapType: row.style.scrollSnapType,
+      prevScrollBehavior: row.style.scrollBehavior,
+    }
+    row.style.scrollSnapType = 'none'
+    row.style.scrollBehavior = 'auto'
+    homeRailAnimations.set(row, state)
+
+    const stiffness = 260
+    const damping = 30
+    let x = row.scrollLeft
+    let v = Number.isFinite(initialVelocity) ? initialVelocity : 0
+    let lastTime = performance.now()
+    const startTime = lastTime
+
+    const tick = (now) => {
+      if (homeRailAnimations.get(row) !== state) return
+      const totalDt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+
+      const steps = Math.max(1, Math.ceil(totalDt / 0.008))
+      const stepDt = totalDt / steps
+      for (let s = 0; s < steps; s += 1) {
+        const acc = -stiffness * (x - target) - damping * v
+        v += acc * stepDt
+        x += v * stepDt
+        if (x < 0) {
+          x = 0
+          v = 0
+        } else if (x > maxScrollLeft) {
+          x = maxScrollLeft
+          v = 0
+        }
+      }
+
+      row.scrollLeft = x
+
+      if ((Math.abs(x - target) < 0.6 && Math.abs(v) < 8) || now - startTime >= 1200) {
+        row.scrollLeft = target
+        row.style.scrollSnapType = state.prevSnapType ?? ''
+        row.style.scrollBehavior = state.prevScrollBehavior ?? ''
+        homeRailAnimations.delete(row)
+        return
+      }
+
+      state.rafId = requestAnimationFrame(tick)
+    }
+
+    state.rafId = requestAnimationFrame(tick)
+  }
+
+  function scrollHomeRail(row, direction = 1) {
+    if (!row) return
+    const maxScrollLeft = Math.max(0, row.scrollWidth - row.clientWidth)
+    if (maxScrollLeft <= 0) return
+
+    const active = homeRailAnimations.get(row)
+    const current = active ? active.target : row.scrollLeft
+    const cards = [...row.querySelectorAll('[data-carousel-card]')]
+    const firstWidth = cards[0]?.offsetWidth || 180
+    const points = getHomeRailSnapPoints(row)
+    if (points.length <= 1) return
+
+    const dir = direction >= 0 ? 1 : -1
+    const pageStep = Math.max(firstWidth, Math.floor(row.clientWidth * 0.78))
+    const desired = current + dir * pageStep
+    const candidates = points.filter((p) => (dir > 0 ? p > current + 2 : p < current - 2))
+    const target = candidates.length
+      ? findNearestHomeSnap(candidates, desired)
+      : (dir > 0 ? maxScrollLeft : 0)
+
+    animateHomeRailTo(row, target, 0)
   }
 
   function wireHomeRail(row, prevButton, nextButton) {
     if (!row || !prevButton || !nextButton) return
     let binding = homeRailBindings.get(row)
     if (!binding) {
-      binding = { prevButton, nextButton, frame: 0, activityTimer: 0, resizeTimer: 0 }
+      binding = {
+        prevButton,
+        nextButton,
+        frame: 0,
+        activityTimer: 0,
+        resizeTimer: 0,
+        dragState: null,
+        suppressClickUntil: 0,
+      }
       const sync = () => {
         syncHomeRailControls(row, binding.prevButton, binding.nextButton)
         rememberHomeRailPosition(row)
@@ -2682,6 +2815,99 @@
         })
       }
       binding.scheduleSync = scheduleSync
+
+      const onPointerMove = (event) => {
+        const drag = binding.dragState
+        if (!drag || event.pointerId !== drag.pointerId) return
+        const dx = event.clientX - drag.startX
+        if (!drag.didDrag) {
+          if (Math.abs(dx) <= 6) return
+          drag.didDrag = true
+          drag.prevSnapType = row.style.scrollSnapType
+          drag.prevScrollBehavior = row.style.scrollBehavior
+          row.classList.add('is-dragging')
+          row.style.scrollSnapType = 'none'
+          row.style.scrollBehavior = 'auto'
+        }
+        const now = performance.now()
+        const dt = Math.max(4, now - drag.lastTime)
+        const instVx = ((event.clientX - drag.lastX) / dt) * 1000
+        drag.vx = drag.vx * 0.45 + instVx * 0.55
+        drag.lastX = event.clientX
+        drag.lastTime = now
+        row.scrollLeft = drag.startScrollLeft - dx
+      }
+
+      const endDrag = () => {
+        const drag = binding.dragState
+        if (!drag) return
+        binding.dragState = null
+        window.removeEventListener('pointermove', onPointerMove)
+        window.removeEventListener('pointerup', endDrag)
+        window.removeEventListener('pointercancel', endDrag)
+        if (!drag.didDrag) return
+
+        row.classList.remove('is-dragging')
+        row.style.scrollSnapType = drag.prevSnapType ?? ''
+        row.style.scrollBehavior = drag.prevScrollBehavior ?? ''
+        binding.suppressClickUntil = performance.now() + 80
+
+        const points = getHomeRailSnapPoints(row)
+        const vx = drag.vx
+        const projected = row.scrollLeft - vx * 0.16
+        let target = findNearestHomeSnap(points, projected)
+
+        if (Math.abs(vx) > 260) {
+          const startSnap = findNearestHomeSnap(points, drag.startScrollLeft)
+          if (target === startSnap) {
+            const idx = points.indexOf(startSnap)
+            const flickDir = vx < 0 ? 1 : -1
+            const nextIdx = Math.max(0, Math.min(points.length - 1, idx + flickDir))
+            target = points[nextIdx]
+          }
+        }
+
+        animateHomeRailTo(row, target, -vx)
+      }
+
+      row.addEventListener('pointerdown', (event) => {
+        cancelHomeRailAnimation(row)
+        if (event.pointerType !== 'mouse' || event.button !== 0) return
+        if (row.scrollWidth <= row.clientWidth + 1) return
+        if (event.target?.closest?.('input, textarea, select')) return
+
+        binding.dragState = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          lastX: event.clientX,
+          lastTime: performance.now(),
+          startScrollLeft: row.scrollLeft,
+          vx: 0,
+          didDrag: false,
+          prevSnapType: row.style.scrollSnapType,
+          prevScrollBehavior: row.style.scrollBehavior,
+        }
+        window.addEventListener('pointermove', onPointerMove)
+        window.addEventListener('pointerup', endDrag)
+        window.addEventListener('pointercancel', endDrag)
+      })
+
+      row.addEventListener('dragstart', (event) => {
+        if (event.target?.closest?.('a, img')) {
+          event.preventDefault()
+        }
+      })
+
+      row.addEventListener('click', (event) => {
+        if (performance.now() < binding.suppressClickUntil) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }, true)
+
+      row.addEventListener('touchstart', () => cancelHomeRailAnimation(row), { passive: true })
+      row.addEventListener('wheel', () => cancelHomeRailAnimation(row), { passive: true })
+
       row.addEventListener('scroll', () => {
         row.classList.add('is-scrolling')
         clearTimeout(binding.activityTimer)

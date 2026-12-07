@@ -746,12 +746,23 @@
         display: flex;
         gap: 18px;
         overflow-x: auto;
+        overflow-y: hidden;
         padding: 8px 4px 14px;
-        scroll-snap-type: none;
-        scroll-padding-left: 4px;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline-start: 4px;
         scroll-behavior: auto;
         overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
         cursor: grab;
+      }
+
+      .artists-carousel-track.is-dragging {
+        cursor: grabbing;
+        user-select: none;
+      }
+
+      .artists-carousel-track.is-dragging * {
+        pointer-events: none;
       }
 
       .artists-carousel-track:active {
@@ -1104,12 +1115,23 @@
         display: flex;
         gap: 16px;
         overflow-x: auto;
+        overflow-y: hidden;
         padding: 4px 2px 16px 2px;
-        scroll-snap-type: none;
-        scroll-padding-left: 2px;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline-start: 2px;
         overscroll-behavior-x: contain;
-        scroll-behavior: smooth;
+        scroll-behavior: auto;
         -webkit-overflow-scrolling: touch;
+        cursor: grab;
+      }
+
+      .home-carousel-track.is-dragging {
+        cursor: grabbing;
+        user-select: none;
+      }
+
+      .home-carousel-track.is-dragging * {
+        pointer-events: none;
       }
 
       .home-carousel-empty {
@@ -1570,13 +1592,14 @@
       }
 
       .home-carousel-track {
-        scroll-behavior: smooth;
+        scroll-behavior: auto;
       }
 
       .home-carousel-track [data-carousel-card] {
         position: relative;
         transform-origin: center bottom;
         transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+        scroll-snap-align: start;
         scroll-snap-stop: normal;
         transform: none;
       }
@@ -2312,6 +2335,9 @@
         flex-wrap: nowrap;
         gap: 6px;
         overflow-x: auto;
+        scroll-snap-type: x proximity;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
         padding-bottom: 2px;
       }
 
@@ -2320,6 +2346,7 @@
       }
 
       .home-wave-setting-chip {
+        scroll-snap-align: start;
         white-space: nowrap;
         min-height: 34px;
         padding: 0 14px;
@@ -3219,12 +3246,16 @@
         .home-genres-toolbar {
           flex-wrap: nowrap;
           overflow-x: auto;
+          scroll-snap-type: x proximity;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior-x: contain;
           width: 100%;
           padding-bottom: 2px;
         }
 
         .home-genres-tab {
           white-space: nowrap;
+          scroll-snap-align: start;
         }
 
         .home-genre-card,

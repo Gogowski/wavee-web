@@ -1,0 +1,1 @@
+import{b as e}from"./router-D59JAwOs.js";import{u,M as a}from"./index-DADUGJWj.js";import{j as r}from"./proxy-Dpf5zfww.js";function m(t,o,s){e.useInsertionEffect(()=>t.on(o,s),[t,o,s])}function p(t){const o=u(()=>r(t)),{isStatic:s}=e.useContext(a);if(s){const[,n]=e.useState(t);e.useEffect(()=>o.on("change",n),[])}return o}export{m as a,p as u};
