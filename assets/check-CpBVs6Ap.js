@@ -1,0 +1,1 @@
+import{b as o}from"./router-D59JAwOs.js";import{M as t,N as c,O as r}from"./proxy-Bt3YEZsJ.js";import{c as s}from"./x-CYqBSzMn.js";function a(){!t.current&&c();const[e]=o.useState(r.current);return e}const n=[["path",{d:"M20 6 9 17l-5-5",key:"1gmf2c"}]],f=s("check",n);export{f as C,a as u};
