@@ -25,6 +25,11 @@
         --wavee-body-font: 'Onest', system-ui, sans-serif;
         --wavee-mono-font: 'Tektur', monospace;
       }
+      @media (max-width: 767px) {
+        :root {
+          --wavee-shell-chrome-blur: blur(26px) saturate(145%);
+        }
+      }
       body {
         margin: 0;
         min-height: 100vh;

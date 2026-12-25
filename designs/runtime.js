@@ -290,6 +290,20 @@
     el.play?.closest('.player-shell')?.remove()
     document.body.style.paddingBottom = '1.5rem'
     scheduleEmbedScrollReset()
+
+    let lastGestureNotifyAt = 0
+    const notifyHostGesture = (event) => {
+      const target = event.target instanceof Element
+        ? event.target.closest('button, [role="button"], [data-carousel-card], a')
+        : null
+      if (!target) return
+      const now = Date.now()
+      if (now - lastGestureNotifyAt < 350) return
+      lastGestureNotifyAt = now
+      notifyParent('wavee-user-gesture', {})
+    }
+    document.addEventListener('pointerdown', notifyHostGesture, { capture: true, passive: true })
+    document.addEventListener('click', notifyHostGesture, { capture: true, passive: true })
   }
 
   const audio = embedMode ? null : document.createElement('audio')
